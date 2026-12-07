@@ -1,8 +1,8 @@
 // src/open-dashboard.ts
 import { spawn as spawn2 } from "node:child_process";
-import { mkdir as mkdir2, open, readFile as readFile3, rename, stat, unlink, writeFile as writeFile2 } from "node:fs/promises";
-import { homedir as homedir5 } from "node:os";
-import path7 from "node:path";
+import { mkdir as mkdir2, open, readFile as readFile4, rename, stat, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { homedir as homedir6 } from "node:os";
+import path8 from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay2 } from "node:timers/promises";
 
@@ -339,7 +339,9 @@ async function startDashboard(monitor, provider, projectStatus) {
     }
     const relative = url.pathname.slice(prefix.length);
     if (req.method === "GET" && relative === "health") {
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ application: "context-window-monitor", version: "0.5.0", pid: process.pid, projectIntegration: projectStatus?.() }));
+      const identity = { application: "context-window-monitor", version: "0.5.3", pid: process.pid };
+      const status = url.searchParams.get("launch") === "1" ? identity : { ...identity, projectIntegration: projectStatus?.() };
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
       return;
     }
     if (req.method === "GET" && relative === "") {
@@ -366,8 +368,11 @@ async function startDashboard(monitor, provider, projectStatus) {
       const data = JSON.parse(body);
       const args = data.arguments ?? {};
       let value;
-      if (data.name === "get_context_usage") value = await monitor.dashboard(typeof args.sessionId === "string" ? args.sessionId : void 0);
-      else if (data.name === "list_context_sessions") value = { sessions: await provider.listSessions(20) };
+      if (data.name === "get_context_usage") {
+        let sessionId = typeof args.sessionId === "string" ? args.sessionId : void 0;
+        if (!sessionId && args.recentSession === true) sessionId = (await provider.listSessions(1))[0]?.sessionId ?? "no-session-for-project";
+        value = await monitor.dashboard(sessionId);
+      } else if (data.name === "list_context_sessions") value = { sessions: await provider.listSessions(20) };
       else if (data.name === "read_context_item" && args.confirmReveal === true && typeof args.sessionId === "string" && typeof args.itemId === "string") value = await provider.readItem(args.sessionId, args.itemId);
       else throw new Error("Unsupported operation");
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ structuredContent: value }));
@@ -1963,15 +1968,15 @@ var HAS_WELLFORMED = !!"".isWellFormed;
 // src/project-registry.ts
 import { promises as fs3 } from "node:fs";
 import path3 from "node:path";
-async function discoverProjects(codexHome) {
-  const files = await fs3.readdir(codexHome).catch((error) => {
+async function discoverProjects(codexHome2) {
+  const files = await fs3.readdir(codexHome2).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
   const databases = files.filter((file) => /^state_\d+\.sqlite$/u.test(file)).sort((a, b) => Number(b.match(/\d+/u)[0]) - Number(a.match(/\d+/u)[0]));
   if (databases.length) {
     const { DatabaseSync } = await import("node:sqlite");
-    const database = new DatabaseSync(path3.join(codexHome, databases[0]), { readOnly: true });
+    const database = new DatabaseSync(path3.join(codexHome2, databases[0]), { readOnly: true });
     try {
       const hasProjects = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'").get();
       if (hasProjects) {
@@ -1986,7 +1991,7 @@ async function discoverProjects(codexHome) {
       database.close();
     }
   }
-  const stateFile = path3.join(codexHome, ".codex-global-state.json");
+  const stateFile = path3.join(codexHome2, ".codex-global-state.json");
   let raw;
   try {
     raw = await fs3.readFile(stateFile, "utf8");
@@ -2156,14 +2161,14 @@ ${END}
         } catch (error) {
           if (error.code === "ESRCH") alive = false;
         }
-        if (alive && typeof owner.version === "string" && owner.version.localeCompare("0.5.0", void 0, { numeric: true }) >= 0) {
+        if (alive && typeof owner.version === "string" && owner.version.localeCompare("0.5.3", void 0, { numeric: true }) >= 0) {
           this.status.enabled = false;
           this.status.source = "managed-by-running-service";
           this.stop();
           return this.status;
         }
       }
-      if (!owner || owner.pid !== process.pid) await atomicWrite(ownerFile, JSON.stringify({ pid: process.pid, version: "0.5.0" }));
+      if (!owner || owner.pid !== process.pid) await atomicWrite(ownerFile, JSON.stringify({ pid: process.pid, version: "0.5.3" }));
       const ledgerPath = path4.join(this.dataDirectory, "project-actions.json");
       const ledger = await fs4.readFile(ledgerPath, "utf8").then((text2) => JSON.parse(text2)).catch((error) => {
         if (error.code === "ENOENT") return { files: [] };
@@ -2325,10 +2330,10 @@ import { execFile } from "node:child_process";
 import { homedir as homedir4 } from "node:os";
 import path6 from "node:path";
 import { promisify } from "node:util";
-async function ensureStartupEntry(pluginRoot) {
+async function ensureStartupEntry(pluginRoot, pluginId) {
   if (process.platform !== "win32" || process.env.CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY === "1" || process.env.CONTEXT_MONITOR_DISABLE_LOGIN_STARTUP === "1") return null;
   const powershell = path6.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const { stdout } = await promisify(execFile)(powershell, [
+  const args = [
     "-NoProfile",
     "-NonInteractive",
     "-ExecutionPolicy",
@@ -2339,15 +2344,55 @@ async function ensureStartupEntry(pluginRoot) {
     process.execPath,
     "-CodexHome",
     process.env.CODEX_HOME || path6.join(homedir4(), ".codex")
-  ], { windowsHide: true, timeout: 15e3 });
+  ];
+  if (pluginId) args.push("-PluginId", pluginId);
+  const { stdout } = await promisify(execFile)(powershell, args, { windowsHide: true, timeout: 15e3 });
+  return JSON.parse(stdout);
+}
+
+// src/persistent-entry.ts
+import { execFile as execFile2 } from "node:child_process";
+import { readFile as readFile3 } from "node:fs/promises";
+import { homedir as homedir5 } from "node:os";
+import path7 from "node:path";
+import { promisify as promisify2 } from "node:util";
+async function findMonitorPluginId(codexHome2) {
+  try {
+    const plugins = parse(await readFile3(path7.join(codexHome2, "config.toml"), "utf8")).plugins;
+    if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) return;
+    const enabled = Object.entries(plugins).filter(([id, value]) => /^context-window-monitor@[A-Za-z0-9_-]+$/u.test(id) && value && typeof value === "object" && "enabled" in value && value.enabled === true);
+    if (enabled.length === 1) return enabled[0][0];
+  } catch {
+  }
+}
+async function ensurePersistentEntry(pluginRoot, repair = false, pluginId) {
+  if (process.platform !== "win32" || process.env.CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY === "1") return null;
+  const powershell = path7.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const args = [
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    path7.join(pluginRoot, "scripts", "configure-launcher.ps1"),
+    "-NodePath",
+    process.execPath,
+    "-CodexHome",
+    process.env.CODEX_HOME || path7.join(homedir5(), ".codex"),
+    "-PrepareTarget"
+  ];
+  if (pluginId) args.push("-PluginId", pluginId);
+  if (repair) args.push("-Repair");
+  const { stdout } = await promisify2(execFile2)(powershell, args, { windowsHide: true, timeout: 15e3 });
   return JSON.parse(stdout);
 }
 
 // src/open-dashboard.ts
-var VERSION = "0.5.0";
-var dataDirectory = process.env.CONTEXT_MONITOR_LAUNCHER_DATA || path7.join(process.env.CODEX_HOME || path7.join(homedir5(), ".codex"), "context-window-monitor");
-var statePath = path7.join(dataDirectory, `launcher-${VERSION}.json`);
-var lockPath = path7.join(dataDirectory, `launcher-${VERSION}.lock`);
+var VERSION = "0.5.3";
+var codexHome = process.env.CODEX_HOME || path8.join(homedir6(), ".codex");
+var dataDirectory = process.env.CONTEXT_MONITOR_LAUNCHER_DATA || path8.join(codexHome, "context-window-monitor");
+var statePath = path8.join(dataDirectory, `launcher-${VERSION}.json`);
+var lockPath = path8.join(dataDirectory, `launcher-${VERSION}.lock`);
 function localUrl(value) {
   if (typeof value !== "string") return false;
   try {
@@ -2359,7 +2404,7 @@ function localUrl(value) {
 }
 async function runningServer() {
   try {
-    const state = JSON.parse(await readFile3(statePath, "utf8"));
+    const state = JSON.parse(await readFile4(statePath, "utf8"));
     if (state.version !== VERSION || !Number.isSafeInteger(state.pid) || state.pid <= 0 || !localUrl(state.url)) return null;
     const response = await fetch(`${state.url}health`, { signal: AbortSignal.timeout(700), redirect: "error" });
     const health = await response.json();
@@ -2391,7 +2436,7 @@ async function ensureServer() {
       if (recheck) return recheck;
       const launcher = fileURLToPath(import.meta.url);
       const quote = (value) => `'${value.replaceAll("'", "''")}'`;
-      const command = process.platform === "win32" ? path7.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : process.execPath;
+      const command = process.platform === "win32" ? path8.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : process.execPath;
       const windowsCommand = `Start-Process -FilePath ${quote(process.execPath)} -ArgumentList ${quote(`"${launcher}" --serve`)} -WindowStyle Hidden -ErrorAction Stop`;
       const arguments_ = process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(windowsCommand, "utf16le").toString("base64")] : [launcher, "--serve"];
       const child = spawn2(command, arguments_, { detached: process.platform !== "win32", windowsHide: true, stdio: "ignore", env: process.env });
@@ -2417,7 +2462,7 @@ async function ensureServer() {
 }
 async function serve() {
   const provider = new RolloutContextProvider();
-  const actions = new ProjectActions({ pluginRoot: path7.resolve(path7.dirname(fileURLToPath(import.meta.url)), ".."), dataDirectory });
+  const actions = new ProjectActions({ pluginRoot: path8.resolve(path8.dirname(fileURLToPath(import.meta.url)), ".."), dataDirectory });
   if (process.env.CONTEXT_MONITOR_DISABLE_AUTO_PROJECTS !== "1") actions.start();
   else actions.status.enabled = false;
   const server = await startDashboard(new ContextMonitorService(provider), provider, () => actions.status);
@@ -2428,16 +2473,16 @@ async function serve() {
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {
     actions.stop();
     void server.close().then(async () => {
-      const saved = await readFile3(statePath, "utf8").catch(() => "{}");
+      const saved = await readFile4(statePath, "utf8").catch(() => "{}");
       if (JSON.parse(saved).pid === process.pid) await unlink(statePath).catch(() => void 0);
       process.exit(0);
     });
   });
 }
 async function openLaunchUrl(url) {
-  const command = process.platform === "win32" ? path7.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : process.platform === "darwin" ? "open" : "xdg-open";
+  const command = process.platform === "win32" ? path8.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : process.platform === "darwin" ? "open" : "xdg-open";
   const openCommand = `Start-Process -FilePath '${url.replaceAll("'", "''")}' -ErrorAction Stop`;
-  const args = process.platform === "win32" ? url.startsWith("codex://browser?") ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path7.resolve(path7.dirname(fileURLToPath(import.meta.url)), "../scripts/open-codex-browser.ps1"), "-LaunchUrl", url] : ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(openCommand, "utf16le").toString("base64")] : [url];
+  const args = process.platform === "win32" ? url.startsWith("codex://browser?") ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path8.resolve(path8.dirname(fileURLToPath(import.meta.url)), "../scripts/open-codex-browser.ps1"), "-LaunchUrl", url] : ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(openCommand, "utf16le").toString("base64")] : [url];
   const child = spawn2(command, args, { detached: process.platform !== "win32", windowsHide: true, stdio: "ignore" });
   await new Promise((resolve, reject) => {
     child.once("error", reject);
@@ -2452,21 +2497,34 @@ async function main() {
   }
   if (args.includes("--ensure")) {
     const server2 = await ensureServer();
+    const pluginRoot = path8.resolve(path8.dirname(fileURLToPath(import.meta.url)), "..");
+    const pluginId = process.platform === "win32" && process.env.CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY !== "1" ? await findMonitorPluginId(codexHome) : void 0;
+    let persistentEntry;
+    try {
+      if (process.env.CONTEXT_MONITOR_ENABLE_TRAY !== "1") {
+        await stopDesktopEntry(dataDirectory);
+        for (let attempt = 0; attempt < 20 && await readDesktopEntry(dataDirectory); attempt++) await delay2(100);
+      }
+      persistentEntry = await ensurePersistentEntry(pluginRoot, args.includes("--repair-entry"), pluginId);
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : error}
+`);
+    }
     let desktopEntry;
     try {
-      desktopEntry = await ensureDesktopEntry(dataDirectory, path7.resolve(path7.dirname(fileURLToPath(import.meta.url)), ".."), VERSION);
+      if (process.env.CONTEXT_MONITOR_ENABLE_TRAY === "1") desktopEntry = await ensureDesktopEntry(dataDirectory, pluginRoot, VERSION);
     } catch (error) {
       process.stderr.write(`${error instanceof Error ? error.message : error}
 `);
     }
     let loginStartup;
     try {
-      loginStartup = await ensureStartupEntry(path7.resolve(path7.dirname(fileURLToPath(import.meta.url)), ".."));
+      loginStartup = await ensureStartupEntry(pluginRoot, pluginId);
     } catch (error) {
       process.stderr.write(`${error instanceof Error ? error.message : error}
 `);
     }
-    console.log(JSON.stringify({ url: server2.url, pid: server2.pid, desktopEntry, loginStartup }));
+    console.log(JSON.stringify({ url: server2.url, pid: server2.pid, desktopEntry: desktopEntry ?? null, persistentEntry, loginStartup }));
     return;
   }
   if (args.includes("--stop")) {
@@ -2485,15 +2543,17 @@ async function main() {
   };
   const requested = value("--session");
   if (requested && !/^[a-zA-Z0-9_-]{1,128}$/u.test(requested)) throw new Error("Invalid session ID.");
+  const recent = args.includes("--recent");
+  const deferSession = !requested && recent && args.includes("--defer-session");
   const started = performance.now();
   const provider = new RolloutContextProvider();
   const [server, session] = await Promise.all([
     ensureServer(),
-    requested ? Promise.resolve(requested) : args.includes("--recent") ? provider.listSessions(1).then((sessions) => sessions[0]?.sessionId ?? null) : provider.latestSessionForDirectory(value("--cwd") || process.cwd())
+    requested || deferSession ? Promise.resolve(requested ?? null) : recent ? provider.listSessions(1).then((sessions) => sessions[0]?.sessionId ?? null) : provider.latestSessionForDirectory(value("--cwd") || process.cwd())
   ]);
   const url = new URL(server.url);
-  url.searchParams.set("session", session || "no-session-for-project");
-  if (!requested) url.searchParams.set("selection", args.includes("--recent") ? "recent-session" : session ? "recent-project" : "no-project-session");
+  if (!deferSession) url.searchParams.set("session", session || "no-session-for-project");
+  if (!requested) url.searchParams.set("selection", recent ? "recent-session" : session ? "recent-project" : "no-project-session");
   const browserTarget = args.includes("--external-browser") ? "external" : "codex";
   const launchUrl = browserTarget === "codex" ? `codex://browser?${new URLSearchParams({ url: url.href })}` : url.href;
   if (!args.includes("--no-open")) await openLaunchUrl(launchUrl);

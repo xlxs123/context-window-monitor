@@ -8,11 +8,13 @@ import { ContextMonitorService } from "./context-monitor-service.js";
 import { startDashboard } from "./dashboard-server.js";
 import { RolloutContextProvider } from "./providers/rollout-context-provider.js";
 import { ProjectActions } from "./project-actions.js";
-import { ensureDesktopEntry, stopDesktopEntry } from "./desktop-entry.js";
+import { ensureDesktopEntry, readDesktopEntry, stopDesktopEntry } from "./desktop-entry.js";
 import { ensureStartupEntry } from "./startup-entry.js";
+import { ensurePersistentEntry, findMonitorPluginId } from "./persistent-entry.js";
 
-const VERSION = "0.5.0";
-const dataDirectory = process.env.CONTEXT_MONITOR_LAUNCHER_DATA || path.join(process.env.CODEX_HOME || path.join(homedir(), ".codex"), "context-window-monitor");
+const VERSION = "0.5.3";
+const codexHome = process.env.CODEX_HOME || path.join(homedir(), ".codex");
+const dataDirectory = process.env.CONTEXT_MONITOR_LAUNCHER_DATA || path.join(codexHome, "context-window-monitor");
 const statePath = path.join(dataDirectory, `launcher-${VERSION}.json`);
 const lockPath = path.join(dataDirectory, `launcher-${VERSION}.lock`);
 interface ServerState { version: string; pid: number; url: string }
@@ -122,13 +124,25 @@ async function main(): Promise<void> {
   if (args.includes("--serve")) { await serve(); return; }
   if (args.includes("--ensure")) {
     const server = await ensureServer();
+    const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const pluginId = process.platform === "win32" && process.env.CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY !== "1"
+      ? await findMonitorPluginId(codexHome) : undefined;
+    let persistentEntry;
+    try {
+      // Release the old tray-owned hotkey before starting the new listener.
+      if (process.env.CONTEXT_MONITOR_ENABLE_TRAY !== "1") {
+        await stopDesktopEntry(dataDirectory);
+        for (let attempt = 0; attempt < 20 && await readDesktopEntry(dataDirectory); attempt++) await delay(100);
+      }
+      persistentEntry = await ensurePersistentEntry(pluginRoot, args.includes("--repair-entry"), pluginId);
+    } catch (error) { process.stderr.write(`${error instanceof Error ? error.message : error}\n`); }
     let desktopEntry;
-    try { desktopEntry = await ensureDesktopEntry(dataDirectory, path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), VERSION); }
+    try { if (process.env.CONTEXT_MONITOR_ENABLE_TRAY === "1") desktopEntry = await ensureDesktopEntry(dataDirectory, pluginRoot, VERSION); }
     catch (error) { process.stderr.write(`${error instanceof Error ? error.message : error}\n`); }
     let loginStartup;
-    try { loginStartup = await ensureStartupEntry(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")); }
+    try { loginStartup = await ensureStartupEntry(pluginRoot, pluginId); }
     catch (error) { process.stderr.write(`${error instanceof Error ? error.message : error}\n`); }
-    console.log(JSON.stringify({ url: server.url, pid: server.pid, desktopEntry, loginStartup })); return;
+    console.log(JSON.stringify({ url: server.url, pid: server.pid, desktopEntry: desktopEntry ?? null, persistentEntry, loginStartup })); return;
   }
   if (args.includes("--stop")) {
     await stopDesktopEntry(dataDirectory);
@@ -146,17 +160,19 @@ async function main(): Promise<void> {
   };
   const requested = value("--session");
   if (requested && !/^[a-zA-Z0-9_-]{1,128}$/u.test(requested)) throw new Error("Invalid session ID.");
+  const recent = args.includes("--recent");
+  const deferSession = !requested && recent && args.includes("--defer-session");
   const started = performance.now();
   const provider = new RolloutContextProvider();
   const [server, session] = await Promise.all([
     ensureServer(),
-    requested ? Promise.resolve(requested) : args.includes("--recent")
+    requested || deferSession ? Promise.resolve(requested ?? null) : recent
       ? provider.listSessions(1).then(sessions => sessions[0]?.sessionId ?? null)
       : provider.latestSessionForDirectory(value("--cwd") || process.cwd()),
   ]);
   const url = new URL(server.url);
-  url.searchParams.set("session", session || "no-session-for-project");
-  if (!requested) url.searchParams.set("selection", args.includes("--recent") ? "recent-session" : session ? "recent-project" : "no-project-session");
+  if (!deferSession) url.searchParams.set("session", session || "no-session-for-project");
+  if (!requested) url.searchParams.set("selection", recent ? "recent-session" : session ? "recent-project" : "no-project-session");
   const browserTarget = args.includes("--external-browser") ? "external" : "codex";
   // Codex Desktop's browser route requires an empty pathname (no trailing
   // slash) and one encoded `url` parameter. It opens the panel in the selected

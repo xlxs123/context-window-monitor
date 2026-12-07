@@ -1141,7 +1141,9 @@ async function startDashboard(monitor, provider2, projectStatus) {
     }
     const relative = url.pathname.slice(prefix.length);
     if (req.method === "GET" && relative === "health") {
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ application: "context-window-monitor", version: "0.5.0", pid: process.pid, projectIntegration: projectStatus?.() }));
+      const identity = { application: "context-window-monitor", version: "0.5.3", pid: process.pid };
+      const status = url.searchParams.get("launch") === "1" ? identity : { ...identity, projectIntegration: projectStatus?.() };
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
       return;
     }
     if (req.method === "GET" && relative === "") {
@@ -1168,8 +1170,11 @@ async function startDashboard(monitor, provider2, projectStatus) {
       const data = JSON.parse(body);
       const args = data.arguments ?? {};
       let value;
-      if (data.name === "get_context_usage") value = await monitor.dashboard(typeof args.sessionId === "string" ? args.sessionId : void 0);
-      else if (data.name === "list_context_sessions") value = { sessions: await provider2.listSessions(20) };
+      if (data.name === "get_context_usage") {
+        let sessionId = typeof args.sessionId === "string" ? args.sessionId : void 0;
+        if (!sessionId && args.recentSession === true) sessionId = (await provider2.listSessions(1))[0]?.sessionId ?? "no-session-for-project";
+        value = await monitor.dashboard(sessionId);
+      } else if (data.name === "list_context_sessions") value = { sessions: await provider2.listSessions(20) };
       else if (data.name === "read_context_item" && args.confirmReveal === true && typeof args.sessionId === "string" && typeof args.itemId === "string") value = await provider2.readItem(args.sessionId, args.itemId);
       else throw new Error("Unsupported operation");
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ structuredContent: value }));

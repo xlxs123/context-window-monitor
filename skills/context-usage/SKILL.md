@@ -5,6 +5,10 @@ description: Open the black Codex context dashboard or read exact context usage,
 
 # Context Usage
 
+For Windows opening instructions, point to the permanent Desktop or Start menu
+shortcut named `Codex 上下文监控`. The default is no tray. The background listener
+handles Ctrl+Alt+Shift+M and restores a stopped dashboard without a chat prompt.
+
 Use `show_context_monitor` for the black dashboard. Pass the current Codex thread ID
 when it is available; do not guess it from the latest unrelated task. The tool returns
 a localhost dashboard URL in `_meta.dashboardUrl` and its text result. Open that exact

@@ -7,6 +7,6 @@ export function autoStartProjectMonitor(): void {
   execFile(process.execPath, [fileURLToPath(new URL("./open-dashboard.mjs", import.meta.url)), "--ensure"], {
     windowsHide: true, timeout: 30_000,
   }, error => {
-    if (error) process.stderr.write("Context monitor: automatic startup could not finish. Check Node.js 22.13+ and the tray entry.\n");
+    if (error) process.stderr.write("Context monitor: automatic startup could not finish. Check Node.js 22.13+ and the permanent launcher.\n");
   });
 }

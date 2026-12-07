@@ -155,7 +155,7 @@ test("MCP startup creates actions without any tool calls and keeps following pro
   };
   try {
     await until(() => stat(config(first)).then(() => true, () => false));
-    const state = JSON.parse(await readFile(path.join(f.dataDirectory, "launcher-0.5.0.json"), "utf8"));
+    const state = JSON.parse(await readFile(path.join(f.dataDirectory, "launcher-0.5.3.json"), "utf8"));
     const health = () => fetch(state.url + "health").then(r => r.json());
     await until(async () => (await health()).projectIntegration.configured === 1);
     assert.equal(output, "", "auto initialization must not emit unsolicited MCP stdout");
@@ -163,7 +163,8 @@ test("MCP startup creates actions without any tool calls and keeps following pro
     await until(() => stat(config(second)).then(() => true, () => false));
     f.remove("Initial");
     await until(() => stat(config(first)).then(() => false, error => error.code === "ENOENT"));
-    assert.equal((await health()).projectIntegration.projects, 1);
+    // The file is removed before sync publishes the updated project count.
+    await until(async () => (await health()).projectIntegration.projects === 1);
   } finally {
     child.kill();
     await execute(process.execPath, [path.resolve("runtime/open-dashboard.mjs"), "--stop"], { env, windowsHide: true, timeout: 5000 });

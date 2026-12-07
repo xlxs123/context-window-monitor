@@ -18,7 +18,9 @@ export async function startDashboard(monitor:ContextMonitorService,provider:Roll
     if(!url.pathname.startsWith(prefix)){res.writeHead(404).end();return;}
     const relative=url.pathname.slice(prefix.length);
     if(req.method==="GET"&&relative==="health"){
-      res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({application:"context-window-monitor",version:"0.5.0",pid:process.pid,projectIntegration:projectStatus?.()}));return;
+      const identity={application:"context-window-monitor",version:"0.5.3",pid:process.pid};
+      const status=url.searchParams.get("launch")==="1"?identity:{...identity,projectIntegration:projectStatus?.()};
+      res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(status));return;
     }
     if(req.method==="GET"&&relative===""){
       res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"}).end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Codex 上下文监控</title><link rel="icon" href="data:,"></head><body><div id="root" data-local-dashboard="true"></div><script type="module" src="app.js"></script></body></html>');return;
@@ -28,7 +30,11 @@ export async function startDashboard(monitor:ContextMonitorService,provider:Roll
     try{
       let body="";for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>8192){res.writeHead(413).end();return;}}
       const data=JSON.parse(body);const args=data.arguments??{};let value:unknown;
-      if(data.name==="get_context_usage")value=await monitor.dashboard(typeof args.sessionId==="string"?args.sessionId:undefined);
+      if(data.name==="get_context_usage"){
+        let sessionId=typeof args.sessionId==="string"?args.sessionId:undefined;
+        if(!sessionId&&args.recentSession===true)sessionId=(await provider.listSessions(1))[0]?.sessionId??"no-session-for-project";
+        value=await monitor.dashboard(sessionId);
+      }
       else if(data.name==="list_context_sessions")value={sessions:await provider.listSessions(20)};
       else if(data.name==="read_context_item"&&args.confirmReveal===true&&typeof args.sessionId==="string"&&typeof args.itemId==="string")value=await provider.readItem(args.sessionId,args.itemId);
       else throw new Error("Unsupported operation");

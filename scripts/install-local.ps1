@@ -117,7 +117,7 @@ try {
     & $codexExecutable plugin add $selector
     if ($LASTEXITCODE -ne 0) { throw 'Codex plugin installation failed. The backup is preserved.' }
     Write-Host 'Checking installed version ...'
-    $listing = & $codexExecutable plugin list --json
+    $listing = & $codexExecutable plugin list --marketplace $marketplaceName --json
     if ($LASTEXITCODE -ne 0) { throw 'Could not verify installed plugin status.' }
     $installed = @(($listing | ConvertFrom-Json).installed | Where-Object { $_.pluginId -eq $selector })
     if ($installed.Count -ne 1 -or -not $installed[0].installed -or -not $installed[0].enabled) {
@@ -127,16 +127,17 @@ try {
         throw "Installed version differs from the package: $($installed[0].version)"
     }
     Write-Host "SUCCESS: $selector $($installed[0].version) is installed and enabled."
-    $startupText = & $nodeExecutable (Join-Path $targetRoot 'runtime\open-dashboard.mjs') --ensure
+    $startupText = & $nodeExecutable (Join-Path $targetRoot 'runtime\open-dashboard.mjs') --ensure --repair-entry
     if ($LASTEXITCODE -ne 0) { throw 'Plugin installed, but automatic project integration did not start.' }
     $startup = ($startupText -join "`n") | ConvertFrom-Json
     if ($env:CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY -ne '1') {
-        if (-not $startup.desktopEntry.visible) { throw 'Plugin installed, but the tray entry did not start. The dashboard service is running.' }
+        if (-not $startup.persistentEntry.registered) { throw 'Plugin installed, but the permanent launcher could not be registered. Check preserved user edits.' }
         if ($env:CONTEXT_MONITOR_DISABLE_LOGIN_STARTUP -ne '1' -and -not $startup.loginStartup.registered) { throw 'Plugin installed, but login startup registration failed.' }
-        Write-Host 'Login recovery is ready. The tray and shortcut will restart after Windows sign-in while the plugin is installed and enabled.'
-        Write-Host 'Click Context Monitor in the Windows notification area (near the clock). No chat command is needed.'
-        if ($startup.desktopEntry.hotkeyRegistered) { Write-Host "Shortcut is ready: $($startup.desktopEntry.hotkey)." }
-        else { Write-Warning 'The shortcuts are already in use or unavailable. The tray button remains available.' }
+        Write-Host 'Open the permanent Codex Context Monitor shortcut on your Desktop or in the Start menu. No tray or chat command is needed.'
+        foreach ($entry in $startup.persistentEntry.entries) { if ($entry.present -and $entry.owned) { Write-Host "Launcher: $($entry.path)" } }
+        if ($startup.persistentEntry.hotkey) { Write-Host "Windows shortcut key: $($startup.persistentEntry.hotkey)." }
+        else { Write-Warning 'The global hotkey is not active yet. The desktop and Start menu shortcuts can still open the monitor.' }
+        if ($startup.persistentEntry.preservedUserEdit) { Write-Warning 'A user-edited shortcut was preserved. Use the other owned launcher.' }
     }
     Write-Host 'Optional project-action configurations are maintained automatically; their visibility depends on the Codex UI.'
 } catch {

@@ -1,26 +1,32 @@
 # Codex 上下文监控插件
 
-`context-window-monitor` **0.5.0**，用于 Codex Desktop / CLI。依据 [dsh-context 0.62.2 源码](https://github.com/bowenliang123/dsh-context/tree/42f84915617705ccd4f1f9a0112bd5113b6089fd) 重做的黑色上下文仪表盘，自动适配 Codex 中注册的所有本地项目。它是 Codex 插件，不依赖 DeepSeek Harness。
+`context-window-monitor` **0.5.3**，用于 Codex Desktop / CLI。依据 [dsh-context 0.62.2 源码](https://github.com/bowenliang123/dsh-context/tree/42f84915617705ccd4f1f9a0112bd5113b6089fd) 重做的黑色上下文仪表盘，自动适配 Codex 中注册的所有本地项目。它是 Codex 插件，不依赖 DeepSeek Harness。
 
-[下载 v0.5.0](https://github.com/xlxs123/context-window-monitor/releases/tag/v0.5.0) · [许可证](LICENSE) · [上游源码适配](docs/dsh-source-adaptation.md) · [验证记录](docs/verification.md)
+[下载 v0.5.3](https://github.com/xlxs123/context-window-monitor/releases/tag/v0.5.3) · [许可证](LICENSE) · [上游源码适配](docs/dsh-source-adaptation.md) · [验证记录](docs/verification.md)
 
 ## 一键打开
 
-Windows 安装后，按 **Ctrl+Alt+M**（被占用时尝试 **Ctrl+Alt+Shift+M**），或左键点击**任务栏右下角、时钟附近的上下文监控托盘图标**，即可在 **Codex 内置浏览器**打开仪表盘。图标是绿色圆环和白色柱形图，悬停显示「上下文监控」和实际注册的快捷键；被 Windows 折叠时，在通知区域的 `^` 中查找。无需聊天指令，不调用模型，不逐个项目配置。
+Windows 安装后，双击桌面上的 **「Codex 上下文监控」**，或在 Windows 开始菜单搜索同名入口，即可在 **Codex 内置浏览器**打开仪表盘。无需找托盘、发送聊天指令或逐个项目配置；服务停止后再点击也会自动恢复。
+
+**Ctrl+Alt+Shift+M** 由后台监听直接接收，按一次在 Codex 内置浏览器打开仪表盘。安装、Codex 加载插件或执行登录恢复时会启动监听，平时没有窗口和托盘图标。如果组合键暂时不可用，可以双击桌面或开始菜单入口。
 
 这是所有安装用户共享的默认行为，不是本机特定修改。启动器使用 `codex://` 浏览器协议，不绑定用户名、盘符、Desktop 安装目录或版本号。Windows Store 安装会自动读取当前安装包的 manifest，定位实际程序并传入链接，兼容系统协议激活丢失参数的情况；其他安装使用注册的协议入口。服务从各自的 `CODEX_HOME` 获取数据，并自动跟随注册项目。不同电脑各自创建本机服务和访问地址。
 
-这个入口是插件自己的 Windows 托盘按钮，**不是 Codex 聊天菜单或摘要面板里的按钮**。旧版只验证了项目操作配置和启动命令，未验证按钮显示；用户截图确认当前页面未显示项目操作，因此 0.4.2 不再依赖它作为主入口。
+这是 Windows 固定快捷方式；Codex 聊天菜单里没有新增按钮。官方 MCP UI 扩展文档描述的是 ChatGPT 的入口，未据此声称当前 Codex 支持插件工具栏按钮。可选项目操作也不保证每个 Codex 界面会显示。
 
 Windows 首次使用：
 
 1. 安装 Codex Desktop 和 Node.js **22.13 或更新版本**。
 2. 下载 Release 的 ZIP，完整解压，双击 **`Install.cmd`**。
-3. 安装器会检查托盘启动和快捷键注册。安装后直接按 **Ctrl+Alt+M**；被占用时自动尝试 **Ctrl+Alt+Shift+M**。安装器和图标悬停会显示实际组合；都被占用时仍可点击托盘图标。
+3. 安装器会创建并检查桌面和开始菜单入口。双击 **「Codex 上下文监控」**；默认不再生成单独的托盘图标。
 
-安装器会注册个人插件市场、安装启用插件，并立即启动托盘和自动接入。通过其他方式安装插件时，自动接入和登录恢复在 Codex 首次加载插件的 MCP 服务后注册；宿主尚未加载时需要重新打开 Codex。打开监控不要求 PATH 中存在 `codex`，不需要 Python。托盘不读取或控制其他应用窗口，不占用前台；退出托盘后，下次插件加载会重新启动。设置 `CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY=1` 可关闭托盘自动启动。
+安装器会注册个人插件市场、安装启用插件，并立即建立固定入口和自动接入。通过其他方式安装插件时，在 Codex 首次加载插件的 MCP 服务后创建入口；尚未加载时需要重新打开 Codex。入口位于系统报告的当前用户桌面和开始菜单路径，支持桌面重定向，不绑定本机用户名。打开不要求 PATH 中存在 `codex`，不需要 Python，也不操控其他应用窗口。
 
-**Windows 登录恢复**：0.4.4 起，安装或首次 MCP 加载会创建当前用户的 `CodexContextMonitor` 启动项，重新登录后自动恢复托盘和快捷键，不需要先发送聊天指令。启动前动态查询 Codex 的实际安装和启用状态；禁用或卸载后，下次登录不启动监控。现有运行中的服务可通过托盘菜单退出，或用下方停止命令关闭。每次登录重新定位当前 CLI 和插件版本，避免 Store 升级、缓存更新后路径失效。用户主动停用 Windows 启动项时不会重新开启它。
+固定入口使用 `%LOCALAPPDATA%\OpenAI\CodexContextMonitor\monitor-launcher.exe`。服务在线时，入口核对当前安装与服务状态，然后直接把链接交给 Codex。面板打开后再加载最近活动的会话。服务停止、配置修改或缓存升级时，同一次点击会重新确认插件仍启用并自动恢复。停用或卸载后会提示重新启用。诊断位于 `CODEX_HOME/context-window-monitor/launcher-last-run.json`，`handoffMs` 记录入口把链接交给 Codex 的耗时。用户修改的同名入口、脚本或图标会保留，已删除的自有入口可重新运行 **Install.cmd** 修复。`scripts/configure-launcher.ps1 -Mode Remove` 仅移除未修改的自有快捷方式。
+
+**可选托盘**：需要旧入口时，在启动插件前设置 `CONTEXT_MONITOR_ENABLE_TRAY=1`。退出托盘后，快捷键、桌面和开始菜单入口仍可使用。`CONTEXT_MONITOR_DISABLE_DESKTOP_ENTRY=1` 禁止自动创建入口和启动快捷键监听。
+
+**Windows 登录恢复**：系统接受并保留 `CodexContextMonitor` 启动项时，登录后会预热服务并恢复快捷键。启动前查询插件安装和启用状态。Codex 加载插件时也会启动监听，桌面和开始菜单入口始终可以手动打开。
 
 启动项位于 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，无需管理员权限。稳定脚本和参数位于 `%LOCALAPPDATA%\OpenAI\CodexContextMonitor`；参数通过 JSON 保存，短启动命令遵守 [Windows Run 的长度限制](https://learn.microsoft.com/windows/win32/setupapi/run-and-runonce-registry-keys)。普通诊断写入 `CODEX_HOME/context-window-monitor/startup-last-run.json`，参数损坏时写入稳定脚本旁边。同名启动项或脚本的用户修改会保留并报错。
 
@@ -32,15 +38,15 @@ Windows 首次使用：
 
 项目操作是否显示取决于 Codex 版本、项目状态和当前界面，**生成配置不代表界面上一定出现按钮**。
 
-多个聊天和重复点击共享一个隐藏的本机服务和一个托盘。关闭页面后不再主动刷新日志，项目列表仍会同步。`scripts/open-dashboard.ps1 -Stop` 可停止服务和托盘；下次插件加载会再次启动。托盘右键菜单可单独退出托盘。`CONTEXT_MONITOR_DISABLE_AUTO_PROJECTS=1` 可关闭自动接入。开发时可运行 `npm run open`；`--ensure` 只启动服务和接入，不打开浏览器。
+多个聊天和重复点击共享一个隐藏的本机服务。关闭页面后不再主动刷新日志，项目列表仍会同步。`scripts/open-dashboard.ps1 -Stop` 可停止服务和托盘；下次插件加载会再次启动。固定快捷方式在停止后仍保留，再点击即可启动。`CONTEXT_MONITOR_DISABLE_AUTO_PROJECTS=1` 可关闭自动接入。开发时可运行 `npm run open`；`--ensure` 只启动服务和接入，不打开浏览器。
 
-托盘和快捷键选择**本机最近活动的会话**，自动覆盖不同项目；无法识别只切换但尚未产生活动的聊天。可选项目操作不提供当前选中聊天的 ID，因此按工作目录选择**本项目最近活动的会话**，并在页面明确提示；可以通过 SESSION 切换。没有匹配时显示无数据，不跳到其他项目。程序支持 `node runtime/open-dashboard.mjs --session <session-id>` 精确打开指定会话；`--no-open` 只输出地址与启动耗时，供验证使用。
+固定入口和快捷键选择**本机最近活动的会话**，自动覆盖不同项目；无法识别只切换但尚未产生活动的聊天。可选项目操作不提供当前选中聊天的 ID，因此按工作目录选择**本项目最近活动的会话**，并在页面明确提示；可以通过 SESSION 切换。没有匹配时显示无数据，不跳到其他项目。程序支持 `node runtime/open-dashboard.mjs --session <session-id>` 精确打开指定会话；`--no-open` 只输出地址与启动耗时，供验证使用。
 
 ## 源码适配后的界面
 
 ![黑色双列仪表盘，图片仅包含演示数据](docs/screenshots/overview-0.5.0.png)
 
-按上游的统计与插件信息、Token 与耗时、左侧容量与趋势 / 右侧浏览器、事件与文件活动、Agent 网络排列。保留 Codex 托盘、快捷键和内置浏览器入口。
+按上游的统计与插件信息、Token 与耗时、左侧容量与趋势 / 右侧浏览器、事件与文件活动、Agent 网络排列。保留快捷键和 Codex 内置浏览器，增加永久桌面与开始菜单入口。
 
 ## 已实现
 
@@ -77,7 +83,7 @@ node runtime/dashboard.mjs <session-id>
 
 插件包含 `.codex-plugin/plugin.json`、`.mcp.json`、`hooks/`、`skills/` 和已打包的 MCP 服务。
 
-默认插件选择器为 `context-window-monitor@personal`。双击 `Install.cmd` 可首次安装或更新到 **0.5.0**，旧版本保留备份。
+默认插件选择器为 `context-window-monitor@personal`。双击 `Install.cmd` 可首次安装或更新到 **0.5.3**，旧版本保留备份。
 
 也可在 PowerShell 执行下面一行。脚本检查环境，备份旧版，注册市场、更新缓存、验证版本并启动自动接入；兼容 Windows PowerShell 5.1：
 
@@ -91,9 +97,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\context-window-m
 
 运行副本位于 `%USERPROFILE%\plugins\context-window-monitor`。安装器按 [官方插件格式](https://developers.openai.com/plugins/build/plugins) 创建或补充个人市场条目，保留已有其他插件并备份市场文件；已有同名条目指向别处时停止并说明，不覆盖它。Node.js 最低版本用于内置的只读 SQLite 项目发现，无需额外安装数据库或 npm 依赖。
 
-配置完成后即可使用托盘或快捷键。如果需要让模型分析数据，也保留了 **“打开上下文监控”** 指令：新聊天加载更新后的技能后，可调用 `show_context_monitor`，并在支持 `open_in_codex` 的宿主中打开返回的本地仪表盘地址。支持 MCP Apps 的宿主也能渲染同一界面。
+配置完成后即可使用桌面、开始菜单或快捷键。如果需要让模型分析数据，也保留了 **“打开上下文监控”** 指令：新聊天加载更新后的技能后，可调用 `show_context_monitor`，并在支持 `open_in_codex` 的宿主中打开返回的本地仪表盘地址。支持 MCP Apps 的宿主也能渲染同一界面。
 
-Windows 主入口为插件托盘和快捷键；项目操作为可选入口，不修改 Codex 程序文件。macOS / Linux 没有这项 Windows 托盘功能，可使用本地启动器或宿主支持的项目操作。启动器默认通过 `codex://browser?url=<完整地址的编码值>` 打开当前聊天的内置浏览器，不创建聊天、不发送指令。该浏览器路由已核对 Codex Desktop 26.928 的实际解析器和处理代码；官方公开的深链列表尚未列出它，其他版本需实际验证。只有 CLI、未安装 Desktop 或版本不支持时，可主动使用 `--external-browser`（PowerShell 包装器为 `-ExternalBrowser`）打开系统浏览器，启动器不会自动切换。CLI 也可用 `--no-open` 仅返回地址。自动接入不依赖 hooks 的信任状态；hooks 如需启用，请通过 Codex 的 `/hooks` 审核。
+Windows 主入口为固定快捷方式；项目操作和托盘为可选入口，不修改 Codex 程序文件。macOS / Linux 没有这项 Windows Shell 快捷方式功能，可使用本地启动器或宿主支持的项目操作。启动器默认通过 `codex://browser?url=<完整地址的编码值>` 打开当前聊天的内置浏览器，不创建聊天、不发送指令。该浏览器路由已核对 Codex Desktop 26.928 的实际解析器和处理代码；官方公开的深链列表尚未列出它，其他版本需实际验证。只有 CLI、未安装 Desktop 或版本不支持时，可主动使用 `--external-browser`（PowerShell 包装器为 `-ExternalBrowser`）打开系统浏览器，启动器不会自动切换。CLI 也可用 `--no-open` 仅返回地址。自动接入不依赖 hooks 的信任状态；hooks 如需启用，请通过 Codex 的 `/hooks` 审核。
 
 ## 数据口径与边界
 
@@ -148,7 +154,7 @@ npm run check
 npm run preview
 ```
 
-重新打包：完成 `npm run check` 后运行 `python scripts/package.py`。产物为 `dist/context-window-monitor-0.5.0.zip` 及 SHA-256 校验文件，包含源码和编译好的运行文件。第三方许可证保留在 `docs/THIRD-PARTY-NOTICES.md`。环图几何算法适配自 dsh-context，使用 Apache-2.0；完整许可证与修改归属随包附带。
+重新打包：完成 `npm run check` 后运行 `python scripts/package.py`。产物为 `dist/context-window-monitor-0.5.3.zip` 及 SHA-256 校验文件，包含源码和编译好的运行文件。第三方许可证保留在 `docs/THIRD-PARTY-NOTICES.md`。环图几何算法适配自 dsh-context，使用 Apache-2.0；完整许可证与修改归属随包附带。
 
 预览为 `http://127.0.0.1:4174`，明确标为**演示数据**，不会读取真实会话原文。`npm run dashboard` 才读取本机真实 Codex 数据。
 
